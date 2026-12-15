@@ -20,7 +20,7 @@ Debug: `build/Tab.app/Contents/MacOS/Tab --list` prints the window list (the ter
 
 ## Known limits (MVP)
 
-- Ad-hoc signing: each rebuild changes the code signature, so macOS may forget the permissions. Remove and add Tab again in System Settings after a rebuild. Fix: sign with a stable certificate (`SIGN_IDENTITY="name" ./build.sh`).
+- Signing uses a local self-signed identity (`scripts/make-signing-cert.sh`, stored in `.signing/`, not the login keychain). The signature stays the same across rebuilds, so macOS keeps the permissions.
 - Only windows on the current Space. Other Spaces need private CGS/SkyLight APIs.
 - Order is screen z-order, not true most-recently-used.
 - Shortcut is fixed to `⌥Tab`.
