@@ -1,45 +1,64 @@
 # Tab
 
-A personal macOS window switcher, inspired by AltTab (alt-tab.app). Shows every window, not only every app.
+A personal macOS window switcher, inspired by AltTab (alt-tab.app). Shows every window on every Space, not only every app.
 
-## Use
+## Install
 
-1. `./install.sh` (builds, copies to `/Applications/Tab.app`, starts it)
+1. `./install.sh` (builds, signs with a local identity, copies to `/Applications/Tab.app`, starts it)
 2. Grant **Accessibility** (required) and **Screen Recording** (for previews) in System Settings → Privacy & Security.
-3. Hold `⌘`, press `Tab`. Release `⌘` to switch. While Tab runs, it turns off the macOS ⌘Tab app switcher (in memory only); it turns it on again when Tab quits.
+3. Hold `⌘`, press `Tab`. Release `⌘` to switch.
 
-| Key (while open) | Action |
+Menu bar icon → **Settings…** turns each feature on or off.
+
+## Keys while the switcher is open
+
+| Key | Action |
 |---|---|
-| `Tab` / `⇧Tab`, arrows | Next / previous window |
-| release `⌘`, `Return`, click | Switch to window |
-| `Esc` | Cancel |
-| `W` / `M` | Close / minimize window |
-| `H` / `Q` | Hide / quit app |
+| `Tab` / `⇧Tab`, the shortcut key, arrows | Next / previous window |
+| release the modifier, `Return`, `Space`, click | Switch to window |
+| `Esc` | Cancel (in search: clear the search first) |
+| `W` / `M` / `F` | Close / minimize / full screen the window |
+| `H` / `Q` | Hide / quit the app |
+| `/` or `S` | Search: type part of the title or app name |
 
-Debug: `build/Tab.app/Contents/MacOS/Tab --list` prints the window list (the terminal needs Accessibility).
+## Features and where to turn them on or off
 
-## Known limits (MVP)
+| Feature | Settings tab | Default |
+|---|---|---|
+| Open at login | General | off |
+| Search | General | on |
+| Keep the switcher open after release | General | off |
+| Delay before the switcher shows | General | 100 ms |
+| Up to 9 shortcuts (⌘/⌥/⌃ + Tab/\`/Space), each with app, Space and screen filters | Shortcuts | ⌘Tab on, ⌘\` (active app) off |
+| Style: previews, app icons, title list; size | Appearance | previews, 100% |
+| Space / screen badges | Appearance | on |
+| Close / minimize / full-screen buttons on hover | Appearance | on |
+| Full-size preview of the selected window | Appearance | off |
+| Show minimized windows, windows of hidden apps | Windows | on |
+| Excluded apps | Windows | none |
+| Trackpad swipe (3 or 4 fingers) | Extras | off |
+| Command-line tool | Extras | on |
 
-- Signing uses a local self-signed identity (`scripts/make-signing-cert.sh`, stored in `.signing/`, not the login keychain). The signature stays the same across rebuilds, so macOS keeps the permissions.
-- Only windows on the current Space. Other Spaces need private CGS/SkyLight APIs.
-- Order is screen z-order, not true most-recently-used.
-- Shortcut is fixed to `⌘Tab`. If Tab crashes, the macOS ⌘Tab switcher stays off until Tab runs again or you log out.
+VoiceOver announces the selected window. With "Reduce transparency" on, the switcher has a solid background.
 
-## AltTab feature map
+## Command line
 
-| AltTab feature | Tab MVP |
-|---|---|
-| Every window, incl. minimized and hidden | Yes (current Space) |
-| Windows on other Spaces, with badge | Later |
-| Thumbnail previews | Yes |
-| Release to switch / keep open and browse | Release only |
-| Close / minimize / hide / quit from switcher | Keys only (no hover buttons) |
-| Mouse hover + click | Yes |
-| Full-size preview of selected window | Later |
-| Custom shortcuts, filters per app/Space/screen | Later |
-| Styles: thumbnails, app icons, title list | Thumbnails only |
-| Search by title or app name | Later |
-| Excluded apps (VMs, remote desktops) | Later |
-| Light / dark | Yes (system material) |
-| Open at login | Yes |
-| Trackpad swipe, CLI, multi-shortcut | Later |
+```sh
+/Applications/Tab.app/Contents/MacOS/Tab list         # id, app, title, badge
+/Applications/Tab.app/Contents/MacOS/Tab focus <id>
+```
+
+Tip: `ln -s /Applications/Tab.app/Contents/MacOS/Tab /usr/local/bin/tab`.
+
+## How it works
+
+- **Windows on all Spaces:** the Accessibility API only returns windows on the current Space, so each app is scanned once by AX element id (private `_AXUIElementCreateWithRemoteToken`), then AX observers track new, focused and closed windows. Order is most recently used.
+- **Focus:** private SkyLight calls bring the exact window forward and switch to its Space.
+- **Shortcuts:** a CGEvent tap. macOS shortcuts with the same keys (for example the ⌘Tab app switcher) are turned off in memory while Tab runs, and on again when it quits. If Tab crashes, they stay off until Tab runs again or you log out.
+- **Previews:** ScreenCaptureKit. Windows on other Spaces cannot be captured, so Tab keeps the last preview from when you were on that Space.
+- **Signing:** a local self-signed identity (`scripts/make-signing-cert.sh`, in `.signing/`, not the login keychain), so macOS keeps the permissions across rebuilds.
+- **Debug:** `open -n /Applications/Tab.app --args --dump /tmp/tab-dump` writes the window list and previews.
+
+## Not done
+
+- 21 languages (Tab is English only).
