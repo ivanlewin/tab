@@ -2,9 +2,9 @@ import AppKit
 
 /// Floating panel that never takes focus from the frontmost app.
 final class SwitcherPanel: NSPanel {
-    init() {
+    init(level: NSWindow.Level = .popUpMenu) {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-        level = .popUpMenu
+        self.level = level
         isOpaque = false
         backgroundColor = .clear
         hasShadow = true
@@ -16,64 +16,192 @@ final class SwitcherPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-/// One tile: preview, app icon, title, and a badge for minimized/hidden windows.
+/// Small round button (close / minimize / full screen) shown on a tile under the mouse.
+private final class HoverButton: NSView {
+    private let onClick: () -> Void
+
+    init(size: CGFloat, color: NSColor, symbol: String, help: String, onClick: @escaping () -> Void) {
+        self.onClick = onClick
+        super.init(frame: NSRect(x: 0, y: 0, width: size, height: size))
+        wantsLayer = true
+        layer?.cornerRadius = size / 2
+        layer?.backgroundColor = color.cgColor
+        toolTip = help
+        let image = NSImageView(frame: bounds.insetBy(dx: size * 0.22, dy: size * 0.22))
+        image.image = NSImage(systemSymbolName: symbol, accessibilityDescription: help)?
+            .withSymbolConfiguration(.init(pointSize: size * 0.5, weight: .bold))
+        image.contentTintColor = NSColor.black.withAlphaComponent(0.65)
+        addSubview(image)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(help)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+    override func mouseDown(with event: NSEvent) { onClick() }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+/// One tile (or one row in the title list).
 final class WindowCell: NSView {
     let windowID: CGWindowID
+    private let style: Style
     private let thumb = NSImageView()
     private let icon = NSImageView()
     private let title = NSTextField(labelWithString: "")
+    private let subtitle = NSTextField(labelWithString: "")
     private let badge = NSTextField(labelWithString: "")
+    private var buttons: [HoverButton] = []
     private var hasThumbnail = false
-    private var isDimmed = false
+    private let isDimmed: Bool
 
     var onHover: (() -> Void)?
     var onClick: (() -> Void)?
     var isSelected = false { didSet { updateStyle() } }
 
-    init(frame: NSRect, entry: WindowEntry, scale: CGFloat) {
+    init(frame: NSRect, entry: WindowEntry, style: Style, scale: CGFloat, onAction: @escaping (SwitcherController.Action) -> Void) {
         windowID = entry.id
+        self.style = style
         isDimmed = entry.isMinimized || entry.isHidden
         super.init(frame: frame)
         wantsLayer = true
-        layer?.cornerRadius = 10 * scale
+        layer?.cornerRadius = (style == .titles ? 6 : 10) * scale
 
-        let pad = 8 * scale, iconSize = 18 * scale, rowHeight = 22 * scale
-        icon.frame = NSRect(x: pad, y: pad + (rowHeight - iconSize) / 2, width: iconSize, height: iconSize)
         icon.image = entry.app.icon
         icon.imageScaling = .scaleProportionallyUpOrDown
-
-        title.frame = NSRect(x: pad + iconSize + 6, y: pad, width: frame.width - 2 * pad - iconSize - 6, height: rowHeight)
+        for label in [title, subtitle] {
+            label.lineBreakMode = .byTruncatingTail
+            label.cell?.truncatesLastVisibleLine = true
+        }
         title.stringValue = entry.displayTitle
-        title.font = .systemFont(ofSize: 12 * max(scale, 0.85), weight: .medium)
         title.textColor = .labelColor
-        title.lineBreakMode = .byTruncatingTail
-        title.cell?.truncatesLastVisibleLine = true
-        title.toolTip = "\(entry.appName) — \(entry.displayTitle)"
-
-        thumb.frame = NSRect(x: pad, y: pad + rowHeight + 4, width: frame.width - 2 * pad, height: frame.height - 2 * pad - rowHeight - 4)
-        thumb.imageScaling = .scaleProportionallyUpOrDown
-        thumb.wantsLayer = true
-        thumb.layer?.cornerRadius = 4
-        thumb.layer?.masksToBounds = true
-
+        subtitle.stringValue = entry.appName
+        subtitle.textColor = .secondaryLabelColor
         let badgeText = entry.badge(showLocation: Settings.shared.spaceBadges)
         badge.stringValue = badgeText
         badge.isHidden = badgeText.isEmpty
         badge.font = .systemFont(ofSize: 10, weight: .semibold)
-        badge.textColor = .white
-        badge.drawsBackground = true
-        badge.backgroundColor = NSColor.black.withAlphaComponent(0.6)
-        badge.sizeToFit()
-        badge.frame.origin = NSPoint(x: thumb.frame.minX + 4, y: thumb.frame.maxY - badge.frame.height - 4)
 
-        [thumb, icon, title, badge].forEach(addSubview)
-        setThumbnail(ThumbnailStore.shared.cache[entry.id], fallback: entry.app.icon)
+        switch style {
+        case .thumbnails: layoutThumbnail(scale: scale)
+        case .icons: layoutIcon(scale: scale)
+        case .titles: layoutRow(scale: scale)
+        }
+        [thumb, icon, title, subtitle, badge].forEach(addSubview)
+
+        if Settings.shared.hoverButtons {
+            addHoverButtons(entry: entry, scale: scale, onAction: onAction)
+        }
+
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(accessibilityText(entry, badge: badgeText))
         updateStyle()
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
+    private func accessibilityText(_ entry: WindowEntry, badge: String) -> String {
+        [entry.appName, entry.title, badge].filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    // MARK: Layouts
+
+    private func layoutThumbnail(scale: CGFloat) {
+        let pad = 8 * scale, iconSize = 18 * scale, rowHeight = 22 * scale
+        icon.frame = NSRect(x: pad, y: pad + (rowHeight - iconSize) / 2, width: iconSize, height: iconSize)
+        title.frame = NSRect(x: pad + iconSize + 6, y: pad, width: frame.width - 2 * pad - iconSize - 6, height: rowHeight)
+        title.font = .systemFont(ofSize: 12 * max(scale, 0.85), weight: .medium)
+        title.toolTip = "\(subtitle.stringValue) — \(title.stringValue)"
+        subtitle.isHidden = true
+        thumb.frame = NSRect(x: pad, y: pad + rowHeight + 4, width: frame.width - 2 * pad, height: frame.height - 2 * pad - rowHeight - 4)
+        thumb.imageScaling = .scaleProportionallyUpOrDown
+        thumb.wantsLayer = true
+        thumb.layer?.cornerRadius = 4
+        thumb.layer?.masksToBounds = true
+        placeBadge(topLeftOf: thumb.frame)
+        setThumbnail(ThumbnailStore.shared.cache[windowID], fallback: icon.image)
+    }
+
+    private func layoutIcon(scale: CGFloat) {
+        let pad = 8 * scale, iconSize = 64 * scale, rowHeight = 18 * scale
+        icon.frame = NSRect(x: (frame.width - iconSize) / 2, y: frame.height - pad - iconSize - 6 * scale, width: iconSize, height: iconSize)
+        icon.alphaValue = isDimmed ? 0.55 : 1
+        title.frame = NSRect(x: pad, y: pad, width: frame.width - 2 * pad, height: rowHeight)
+        title.font = .systemFont(ofSize: 11 * max(scale, 0.85), weight: .medium)
+        title.alignment = .center
+        title.toolTip = "\(subtitle.stringValue) — \(title.stringValue)"
+        subtitle.isHidden = true
+        thumb.isHidden = true
+        if !badge.isHidden {
+            badge.font = .systemFont(ofSize: 9, weight: .semibold)
+            badge.sizeToFit()
+            badge.frame.size.width = min(badge.frame.width, frame.width - 8)
+            badge.frame.origin = NSPoint(x: (frame.width - badge.frame.width) / 2, y: pad + rowHeight + 2)
+            styleBadge()
+        }
+    }
+
+    private func layoutRow(scale: CGFloat) {
+        let pad = 10 * scale, iconSize = 20 * scale
+        icon.frame = NSRect(x: pad, y: (frame.height - iconSize) / 2, width: iconSize, height: iconSize)
+        icon.alphaValue = isDimmed ? 0.55 : 1
+        thumb.isHidden = true
+        badge.sizeToFit()
+        styleBadge()
+        let badgeWidth = badge.isHidden ? 0 : badge.frame.width + 8
+        let appWidth = min(160 * scale, frame.width * 0.3)
+        let textX = icon.frame.maxX + 8
+        let textHeight = 18 * scale
+        let y = (frame.height - textHeight) / 2
+        title.font = .systemFont(ofSize: 13 * max(scale, 0.85), weight: .medium)
+        title.frame = NSRect(x: textX, y: y, width: frame.width - textX - appWidth - badgeWidth - 2 * pad, height: textHeight)
+        subtitle.font = .systemFont(ofSize: 12 * max(scale, 0.85))
+        subtitle.alignment = .right
+        subtitle.frame = NSRect(x: frame.width - pad - appWidth, y: y, width: appWidth, height: textHeight)
+        badge.frame.origin = NSPoint(x: title.frame.maxX + 6, y: (frame.height - badge.frame.height) / 2)
+        if isDimmed { title.textColor = .secondaryLabelColor }
+    }
+
+    private func placeBadge(topLeftOf rect: NSRect) {
+        badge.sizeToFit()
+        badge.frame.size.width = min(badge.frame.width, rect.width - 8)
+        badge.frame.origin = NSPoint(x: rect.minX + 4, y: rect.maxY - badge.frame.height - 4)
+        styleBadge()
+    }
+
+    private func styleBadge() {
+        badge.textColor = .white
+        badge.drawsBackground = true
+        badge.backgroundColor = NSColor.black.withAlphaComponent(0.6)
+    }
+
+    private func addHoverButtons(entry: WindowEntry, scale: CGFloat, onAction: @escaping (SwitcherController.Action) -> Void) {
+        let size = max(14, 16 * scale)
+        let specs: [(NSColor, String, String, SwitcherController.Action)] = [
+            (.systemRed, "xmark", "Close window", .close),
+            (.systemYellow, "minus", "Minimize window", .minimize),
+            (.systemGreen, entry.isFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+             entry.isFullScreen ? "Exit full screen" : "Full screen", .fullScreen),
+        ]
+        for (i, spec) in specs.enumerated() {
+            let button = HoverButton(size: size, color: spec.0, symbol: spec.1, help: spec.2) { onAction(spec.3) }
+            switch style {
+            case .titles:
+                button.frame.origin = NSPoint(x: frame.width - CGFloat(3 - i) * (size + 6), y: (frame.height - size) / 2)
+            default:
+                button.frame.origin = NSPoint(x: 6 + CGFloat(i) * (size + 5), y: frame.height - size - 6)
+            }
+            button.isHidden = true
+            addSubview(button)
+            buttons.append(button)
+        }
+    }
+
+    // MARK: State
+
     func setThumbnail(_ image: NSImage?, fallback: NSImage? = nil) {
+        guard style == .thumbnails else { return }
         if let image {
             thumb.image = image
             hasThumbnail = true
@@ -85,18 +213,22 @@ final class WindowCell: NSView {
 
     private func updateStyle() {
         layer?.backgroundColor = isSelected ? NSColor.selectedContentBackgroundColor.withAlphaComponent(0.45).cgColor : NSColor.clear.cgColor
-        layer?.borderWidth = isSelected ? 2 : 0
+        layer?.borderWidth = isSelected && style != .titles ? 2 : 0
         layer?.borderColor = NSColor.controlAccentColor.cgColor
     }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
-        // mouseMoved (not mouseEntered): the panel can open under a still cursor without stealing the selection.
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .activeAlways, .inVisibleRect], owner: self))
+        // Selection follows mouseMoved (not mouseEntered): the panel can open under a still cursor without stealing it.
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
     }
 
-    override func mouseMoved(with event: NSEvent) { onHover?() }
+    override func mouseMoved(with event: NSEvent) {
+        buttons.forEach { $0.isHidden = false }
+        onHover?()
+    }
+    override func mouseExited(with event: NSEvent) { buttons.forEach { $0.isHidden = true } }
     override func mouseDown(with event: NSEvent) { onClick?() }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
@@ -104,54 +236,89 @@ final class WindowCell: NSView {
 final class SwitcherUI {
     private let panel = SwitcherPanel()
     private let background = NSVisualEffectView()
+    private let searchLabel = NSTextField(labelWithString: "")
+    private let emptyLabel = NSTextField(labelWithString: "No windows match.")
     private var cells: [WindowCell] = []
 
     var onHover: ((Int) -> Void)?
     var onClick: ((Int) -> Void)?
-    private(set) var thumbnailPixels: CGFloat = 400
+    var onAction: ((Int, SwitcherController.Action) -> Void)?
+    private(set) var thumbnailPixels: CGFloat = 480
 
     var isVisible: Bool { panel.isVisible }
+    var windowNumber: Int { panel.windowNumber }
 
     init() {
-        background.material = .hudWindow
         background.state = .active
         background.blendingMode = .behindWindow
         background.wantsLayer = true
         background.layer?.cornerRadius = 18
         background.layer?.masksToBounds = true
         panel.contentView = background
+        searchLabel.font = .systemFont(ofSize: 15, weight: .medium)
+        searchLabel.lineBreakMode = .byTruncatingHead
+        emptyLabel.font = .systemFont(ofSize: 13)
+        emptyLabel.textColor = .secondaryLabelColor
+        emptyLabel.alignment = .center
+        background.addSubview(searchLabel)
+        background.addSubview(emptyLabel)
     }
 
-    func show(_ entries: [WindowEntry], selected: Int) {
-        let mouse = NSEvent.mouseLocation
-        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main else { return }
+    /// `search` is the query while search mode is on, else nil.
+    func show(_ entries: [WindowEntry], selected: Int, search: String?) {
+        guard let screen = NSScreen.withMouse else { return }
+        let settings = Settings.shared
+        let style = settings.style
         let area = screen.visibleFrame
         let maxWidth = area.width * 0.9, maxHeight = area.height * 0.85
-        let pad: CGFloat = 16, gap: CGFloat = 8
+        let pad: CGFloat = 16, gap: CGFloat = style == .titles ? 2 : 8
+        let searchHeight: CGFloat = search == nil ? 0 : 36
+        let count = max(entries.count, 1)
+
+        background.material = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency ? .windowBackground : .hudWindow
 
         // Shrink tiles until every window fits on the screen.
-        var scale: CGFloat = 1, cols = 1, rows = 1
+        let base: CGSize = switch style {
+        case .thumbnails: CGSize(width: 240, height: 190)
+        case .icons: CGSize(width: 120, height: 118)
+        case .titles: CGSize(width: 640, height: 34)
+        }
+        var scale = CGFloat(settings.tileScale), cols = 1, rows = 1
         var cellW: CGFloat = 0, cellH: CGFloat = 0
         while true {
-            cellW = 240 * scale; cellH = 190 * scale
-            cols = max(1, min(entries.count, Int((maxWidth - 2 * pad + gap) / (cellW + gap))))
-            rows = Int(ceil(Double(entries.count) / Double(cols)))
-            let height = 2 * pad + CGFloat(rows) * cellH + CGFloat(rows - 1) * gap
+            cellW = min(base.width * scale, maxWidth - 2 * pad); cellH = base.height * scale
+            cols = style == .titles ? 1 : max(1, min(count, Int((maxWidth - 2 * pad + gap) / (cellW + gap))))
+            rows = Int(ceil(Double(count) / Double(cols)))
+            let height = 2 * pad + searchHeight + CGFloat(rows) * cellH + CGFloat(rows - 1) * gap
             if height <= maxHeight || scale <= 0.45 { break }
             scale -= 0.1
         }
-        let width = 2 * pad + CGFloat(cols) * cellW + CGFloat(cols - 1) * gap
-        let height = 2 * pad + CGFloat(rows) * cellH + CGFloat(rows - 1) * gap
+        let gridWidth = CGFloat(cols) * cellW + CGFloat(cols - 1) * gap
+        let width = 2 * pad + max(gridWidth, search == nil ? 0 : 360)
+        let gridHeight = entries.isEmpty ? 40 : CGFloat(rows) * cellH + CGFloat(rows - 1) * gap
+        let height = 2 * pad + searchHeight + gridHeight
         thumbnailPixels = cellW * screen.backingScaleFactor
 
+        searchLabel.isHidden = search == nil
+        if let search {
+            searchLabel.stringValue = search.isEmpty ? "Type to search windows…" : "🔍 \(search)"
+            searchLabel.textColor = search.isEmpty ? .secondaryLabelColor : .labelColor
+            searchLabel.frame = NSRect(x: pad + 4, y: height - pad - 26, width: width - 2 * pad - 8, height: 22)
+        }
+        emptyLabel.isHidden = !entries.isEmpty
+        emptyLabel.frame = NSRect(x: pad, y: pad + 10, width: width - 2 * pad, height: 20)
+
         cells.forEach { $0.removeFromSuperview() }
+        let gridLeft = (width - gridWidth) / 2
         cells = entries.enumerated().map { index, entry in
             let row = index / cols, col = index % cols
             let inThisRow = row == rows - 1 ? entries.count - row * cols : cols
             let centering = CGFloat(cols - inThisRow) * (cellW + gap) / 2
-            let x = pad + centering + CGFloat(col) * (cellW + gap)
-            let y = height - pad - CGFloat(row + 1) * cellH - CGFloat(row) * gap
-            let cell = WindowCell(frame: NSRect(x: x, y: y, width: cellW, height: cellH), entry: entry, scale: scale)
+            let x = gridLeft + centering + CGFloat(col) * (cellW + gap)
+            let y = height - pad - searchHeight - CGFloat(row + 1) * cellH - CGFloat(row) * gap
+            let cell = WindowCell(frame: NSRect(x: x, y: y, width: cellW, height: cellH), entry: entry, style: style, scale: scale) { [weak self] action in
+                self?.onAction?(index, action)
+            }
             cell.onHover = { [weak self] in self?.onHover?(index) }
             cell.onClick = { [weak self] in self?.onClick?(index) }
             background.addSubview(cell)
@@ -165,6 +332,10 @@ final class SwitcherUI {
 
     func select(_ index: Int) {
         for (i, cell) in cells.enumerated() { cell.isSelected = i == index }
+        if NSWorkspace.shared.isVoiceOverEnabled, cells.indices.contains(index), let text = cells[index].accessibilityLabel() {
+            NSAccessibility.post(element: panel, notification: .announcementRequested,
+                                 userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+        }
     }
 
     func setThumbnail(_ id: CGWindowID, _ image: NSImage) {

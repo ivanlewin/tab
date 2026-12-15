@@ -1,16 +1,28 @@
 import AppKit
 import Carbon.HIToolbox
 
-/// Hold ⌘, press Tab to open and cycle, release ⌘ to switch.
+/// Runs one switcher session: open (shortcut or swipe), move, search, act, then switch or cancel.
 final class SwitcherController {
-    private(set) var isOpen = false
-    private var entries: [WindowEntry] = []
-    private var selected = 0
-    private let ui = SwitcherUI()
-    private var pendingShow: DispatchWorkItem?
+    enum Action { case close, minimize, fullScreen, hideApp, quitApp }
 
-    /// Delay before the panel shows. A quick ⌘Tab switches without a flash.
-    private let showDelay: TimeInterval = 0.1
+    private enum Source {
+        case keyboard(hold: CGEventFlags, key: Int)
+        case gesture
+    }
+
+    private(set) var isOpen = false
+    private var source: Source = .gesture
+    /// The modifier key (or the fingers on the trackpad) is still down.
+    private var held = false
+    private var allEntries: [WindowEntry] = []   // After the shortcut filters, before search.
+    private var entries: [WindowEntry] = []      // What the panel shows.
+    private var selected = 0
+    private var searching = false
+    private var query = ""
+    private let ui = SwitcherUI()
+    private let preview = FullPreview()
+    private var pendingShow: DispatchWorkItem?
+    private var clickOutsideMonitor: Any?
 
     init() {
         ui.onHover = { [weak self] index in self?.setSelection(index) }
@@ -18,30 +30,39 @@ final class SwitcherController {
             self?.setSelection(index)
             self?.commit()
         }
+        ui.onAction = { [weak self] index, action in
+            self?.setSelection(index)
+            self?.perform(action)
+        }
     }
 
-    // MARK: Keyboard (called from the event tap; return true to swallow)
+    // MARK: Keyboard (called from the event tap on the main thread; return true to swallow)
 
     func handle(_ type: CGEventType, _ event: CGEvent) -> Bool {
         let flags = event.flags
-        let command = flags.contains(.maskCommand)
         let key = Int(event.getIntegerValueField(.keyboardEventKeycode))
 
         switch type {
         case .flagsChanged:
-            if isOpen && !command { DispatchQueue.main.async { self.commit() } }
+            if isOpen, held, case .keyboard(let hold, _) = source, !flags.contains(hold) {
+                held = false
+                DispatchQueue.main.async { self.released() }
+            }
             return false
         case .keyDown:
             if !isOpen {
-                let isTrigger = key == kVK_Tab && command && !flags.contains(.maskAlternate) && !flags.contains(.maskControl)
-                guard isTrigger else { return false }
+                guard let shortcut = Settings.shared.enabledShortcuts.first(where: { Self.matches($0, key: key, flags: flags) })
+                else { return false }
                 isOpen = true
+                held = true
+                source = .keyboard(hold: shortcut.modifier.flag, key: shortcut.key.keyCode)
                 let reverse = flags.contains(.maskShift)
-                DispatchQueue.main.async { self.open(reverse: reverse) }
+                DispatchQueue.main.async { self.open(shortcut, reverse: reverse) }
                 return true
             }
             let shift = flags.contains(.maskShift)
-            DispatchQueue.main.async { self.keyWhileOpen(key, shift: shift) }
+            let text = Self.characters(of: event)
+            DispatchQueue.main.async { self.keyWhileOpen(key, shift: shift, text: text) }
             return true
         case .keyUp:
             return isOpen
@@ -50,56 +71,131 @@ final class SwitcherController {
         }
     }
 
-    private func keyWhileOpen(_ key: Int, shift: Bool) {
+    private static func matches(_ shortcut: Shortcut, key: Int, flags: CGEventFlags) -> Bool {
+        guard key == shortcut.key.keyCode, flags.contains(shortcut.modifier.flag) else { return false }
+        let others = Shortcut.Modifier.allCases.filter { $0 != shortcut.modifier }
+        return !others.contains { flags.contains($0.flag) }
+    }
+
+    private static func characters(of event: CGEvent) -> String {
+        var length = 0
+        var chars = [UniChar](repeating: 0, count: 8)
+        event.keyboardGetUnicodeString(maxStringLength: chars.count, actualStringLength: &length, unicodeString: &chars)
+        return String(utf16CodeUnits: chars, count: length)
+    }
+
+    private func keyWhileOpen(_ key: Int, shift: Bool, text: String) {
+        guard isOpen else { return }
+        let shortcutKey: Int? = if case .keyboard(_, let k) = source { k } else { nil }
+
         switch key {
-        case kVK_Tab: move(shift ? -1 : 1)
-        case kVK_RightArrow, kVK_DownArrow: move(1)
-        case kVK_LeftArrow, kVK_UpArrow: move(-1)
-        case kVK_Escape: cancel()
-        case kVK_Return, kVK_Space: commit()
-        case kVK_ANSI_W: actOnSelected { $0.close(); self.entries.remove(at: self.selected) }
-        case kVK_ANSI_M: actOnSelected { $0.minimize(); self.entries[self.selected].isMinimized = true }
-        case kVK_ANSI_H: actOnSelected { entry in
-            entry.hideApp()
-            for i in self.entries.indices where self.entries[i].pid == entry.pid { self.entries[i].isHidden = true }
+        case kVK_Tab, shortcutKey: move(shift ? -1 : 1); return
+        case kVK_RightArrow, kVK_DownArrow: move(1); return
+        case kVK_LeftArrow, kVK_UpArrow: move(-1); return
+        case kVK_Return: commit(); return
+        case kVK_Escape:
+            if searching && !query.isEmpty { setQuery("") } else { cancel() }
+            return
+        default: break
         }
-        case kVK_ANSI_Q: actOnSelected { entry in
-            entry.quitApp()
-            self.entries.removeAll { $0.pid == entry.pid }
+
+        if searching {
+            if key == kVK_Delete {
+                setQuery(String(query.dropLast()))
+            } else if let scalar = text.unicodeScalars.first, !CharacterSet.controlCharacters.contains(scalar) {
+                setQuery(query + text)
+            }
+            return
         }
+
+        switch key {
+        case kVK_Space: commit()
+        case kVK_ANSI_W: perform(.close)
+        case kVK_ANSI_M: perform(.minimize)
+        case kVK_ANSI_F: perform(.fullScreen)
+        case kVK_ANSI_H: perform(.hideApp)
+        case kVK_ANSI_Q: perform(.quitApp)
+        case kVK_ANSI_Slash, kVK_ANSI_S: if Settings.shared.search { startSearch() }
         default: break
         }
     }
 
-    // MARK: State
+    // MARK: Trackpad
 
-    private func open(reverse: Bool) {
-        entries = Self.visibleEntries(WindowRegistry.shared.snapshot())
-        guard isOpen, !entries.isEmpty else { return }
+    /// A swipe step: opens the switcher, or moves the selection.
+    func swipe(_ direction: Int) {
+        if !isOpen {
+            isOpen = true
+            held = true
+            source = .gesture
+            open(Settings.shared.enabledShortcuts.first ?? Shortcut(), reverse: direction < 0)
+        } else if case .gesture = source {
+            move(direction)
+        }
+    }
+
+    /// The fingers left the trackpad.
+    func swipeEnded() {
+        guard isOpen, held, case .gesture = source else { return }
+        held = false
+        released()
+    }
+
+    // MARK: Session
+
+    private func open(_ shortcut: Shortcut, reverse: Bool) {
+        guard isOpen else { return }
+        allEntries = Self.filter(Self.visibleEntries(WindowRegistry.shared.snapshot()), by: shortcut)
+        entries = allEntries
+        searching = false
+        query = ""
         selected = entries.count > 1 ? (reverse ? entries.count - 1 : 1) : 0
 
         // Start capturing previews now, so they are ready when the panel shows.
         ThumbnailStore.shared.refresh(Set(entries.map(\.id)), maxPixels: ui.thumbnailPixels) { [weak self] id, image in
             self?.ui.setThumbnail(id, image)
+            self?.preview.setImage(image, for: id)
         }
-        let work = DispatchWorkItem { [weak self] in
-            guard let self, self.isOpen else { return }
-            self.ui.show(self.entries, selected: self.selected)
-        }
+        let work = DispatchWorkItem { [weak self] in self?.present() }
         pendingShow = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + showDelay, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Settings.shared.showDelay, execute: work)
     }
 
-    /// Applies the Windows settings: minimized, hidden and excluded apps.
-    static func visibleEntries(_ all: [WindowEntry]) -> [WindowEntry] {
-        let settings = Settings.shared
-        let excluded = Set(settings.excludedApps)
-        return all.filter { entry in
-            if !settings.showMinimized && entry.isMinimized { return false }
-            if !settings.showHidden && entry.isHidden { return false }
-            if let id = entry.bundleID, excluded.contains(id) { return false }
-            return true
+    private func present() {
+        pendingShow?.cancel()
+        pendingShow = nil
+        guard isOpen else { return }
+        ui.show(entries, selected: selected, search: searching ? query : nil)
+        updatePreview()
+    }
+
+    /// The modifier key went up (or the fingers left the trackpad).
+    private func released() {
+        guard isOpen else { return }
+        if allEntries.isEmpty { cancel(); return }
+        if searching || Settings.shared.keepOpen {
+            if !ui.isVisible { present() }
+            watchClicksOutside()
+        } else {
+            commit()
         }
+    }
+
+    private func startSearch() {
+        searching = true
+        watchClicksOutside()
+        setQuery("")
+    }
+
+    private func setQuery(_ newQuery: String) {
+        query = newQuery
+        let words = query.lowercased().split(separator: " ").map(String.init)
+        entries = words.isEmpty ? allEntries : allEntries.filter { entry in
+            let haystack = "\(entry.appName) \(entry.title)".folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            return words.allSatisfy { haystack.contains($0.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)) }
+        }
+        selected = 0
+        present()
     }
 
     private func move(_ delta: Int) {
@@ -108,19 +204,54 @@ final class SwitcherController {
     }
 
     private func setSelection(_ index: Int) {
-        guard entries.indices.contains(index) else { return }
+        guard entries.indices.contains(index), index != selected || !ui.isVisible else { return }
         selected = index
         ui.select(index)
+        updatePreview()
     }
 
-    /// Runs an action on the selected window, then redraws the panel with the changed list.
-    private func actOnSelected(_ action: (WindowEntry) -> Void) {
+    private func updatePreview() {
+        if Settings.shared.fullPreview, ui.isVisible, entries.indices.contains(selected) {
+            preview.show(entries[selected], below: ui.windowNumber)
+        } else {
+            preview.hide()
+        }
+    }
+
+    private func perform(_ action: Action) {
         guard entries.indices.contains(selected) else { return }
-        action(entries[selected])
-        if entries.isEmpty { cancel(); return }
-        selected = min(selected, entries.count - 1)
-        pendingShow?.cancel()
-        ui.show(entries, selected: selected)
+        let entry = entries[selected]
+        switch action {
+        case .close:
+            entry.close()
+            removeEntries { $0.id == entry.id }
+        case .minimize:
+            entry.minimize()
+            updateEntries(where: { $0.id == entry.id }) { $0.isMinimized = true }
+        case .hideApp:
+            entry.hideApp()
+            updateEntries(where: { $0.pid == entry.pid }) { $0.isHidden = true }
+        case .quitApp:
+            entry.quitApp()
+            removeEntries { $0.pid == entry.pid }
+        case .fullScreen:
+            commit()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { entry.toggleFullScreen() }
+            return
+        }
+        if allEntries.isEmpty { cancel(); return }
+        selected = min(selected, max(entries.count - 1, 0))
+        present()
+    }
+
+    private func removeEntries(where predicate: (WindowEntry) -> Bool) {
+        allEntries.removeAll(where: predicate)
+        entries.removeAll(where: predicate)
+    }
+
+    private func updateEntries(where predicate: (WindowEntry) -> Bool, _ change: (inout WindowEntry) -> Void) {
+        for i in allEntries.indices where predicate(allEntries[i]) { change(&allEntries[i]) }
+        for i in entries.indices where predicate(entries[i]) { change(&entries[i]) }
     }
 
     func commit() {
@@ -137,9 +268,49 @@ final class SwitcherController {
 
     private func close() {
         isOpen = false
+        held = false
+        searching = false
         pendingShow?.cancel()
         pendingShow = nil
+        if let monitor = clickOutsideMonitor { NSEvent.removeMonitor(monitor) }
+        clickOutsideMonitor = nil
         ui.hide()
+        preview.hide()
+        allEntries = []
         entries = []
+    }
+
+    /// While the switcher stays open, a click on any other app cancels it.
+    private func watchClicksOutside() {
+        guard clickOutsideMonitor == nil else { return }
+        clickOutsideMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            self?.cancel()
+        }
+    }
+
+    // MARK: Filters
+
+    /// Applies the Windows settings: minimized, hidden and excluded apps.
+    static func visibleEntries(_ all: [WindowEntry]) -> [WindowEntry] {
+        let settings = Settings.shared
+        let excluded = Set(settings.excludedApps)
+        return all.filter { entry in
+            if !settings.showMinimized && entry.isMinimized { return false }
+            if !settings.showHidden && entry.isHidden { return false }
+            if let id = entry.bundleID, excluded.contains(id) { return false }
+            return true
+        }
+    }
+
+    /// Applies the filters of one shortcut: apps, Spaces, screens.
+    static func filter(_ entries: [WindowEntry], by shortcut: Shortcut) -> [WindowEntry] {
+        let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let mouseScreen = NSScreen.withMouse.flatMap { NSScreen.screens.firstIndex(of: $0) }
+        return entries.filter { entry in
+            if shortcut.apps == .activeApp && entry.pid != frontPID { return false }
+            if shortcut.spaces == .current && !entry.isOnCurrentSpace { return false }
+            if shortcut.screens == .current && entry.screenIndex != mouseScreen { return false }
+            return true
+        }
     }
 }

@@ -45,4 +45,25 @@ final class ThumbnailStore {
             }
         }
     }
+
+    /// Captures one window at a large size, without caching. `done` runs on the main thread.
+    func captureOne(_ id: CGWindowID, maxPixels: CGFloat, done: @escaping (NSImage) -> Void) {
+        guard hasPermission else { return }
+        Task.detached(priority: .userInitiated) {
+            guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
+                  let window = content.windows.first(where: { $0.windowID == id }) else { return }
+            let filter = SCContentFilter(desktopIndependentWindow: window)
+            let pixelScale = CGFloat(filter.pointPixelScale)
+            let size = window.frame.size
+            let fit = min(1, maxPixels / (max(size.width, size.height) * pixelScale))
+            let config = SCStreamConfiguration()
+            config.width = max(1, Int(size.width * pixelScale * fit))
+            config.height = max(1, Int(size.height * pixelScale * fit))
+            config.showsCursor = false
+            config.ignoreShadowsSingleWindow = true
+            guard let cgImage = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) else { return }
+            let image = NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+            await MainActor.run { done(image) }
+        }
+    }
 }

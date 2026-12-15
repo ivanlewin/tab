@@ -1,10 +1,12 @@
 import AppKit
+import Combine
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let controller = SwitcherController()
     private let tap = HotkeyTap()
     private var statusItem: NSStatusItem!
     private var retryTimer: Timer?
+    private var subscriptions: Set<AnyCancellable> = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -33,8 +35,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard AXIsProcessTrusted(), tap.start() else { return false }
         if !registryStarted {
             registryStarted = true
-            NativeSwitcher.setEnabled(false)
             NativeSwitcher.restoreOnExit()
+            Settings.shared.$shortcuts
+                .sink { shortcuts in NativeSwitcher.update(for: shortcuts.filter(\.isEnabled)) }
+                .store(in: &subscriptions)
             WindowRegistry.shared.onSpaceChange = { Self.capturePreviewsSoon() }
             WindowRegistry.shared.start()
             Self.capturePreviewsSoon()
@@ -51,12 +55,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        NativeSwitcher.setEnabled(true)
+        NativeSwitcher.restoreAll()
+    }
+
+    private var shortcutHint: String {
+        let labels = Settings.shared.enabledShortcuts.map(\.label)
+        return labels.isEmpty ? "No shortcut on (see Settings)" : "Shortcuts: " + labels.joined(separator: ", ")
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        let hint = NSMenuItem(title: tap.isRunning ? "Hold ⌘ and press Tab to switch" : "Waiting for Accessibility permission…", action: nil, keyEquivalent: "")
+        let hint = NSMenuItem(title: tap.isRunning ? shortcutHint : "Waiting for Accessibility permission…", action: nil, keyEquivalent: "")
         hint.isEnabled = false
         menu.addItem(hint)
         menu.addItem(.separator())
