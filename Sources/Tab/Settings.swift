@@ -93,6 +93,7 @@ final class Settings: ObservableObject {
     @Published var style: Style { didSet { save(style, "style") } }
     @Published var tileScale: Double { didSet { defaults.set(tileScale, forKey: "tileScale") } }
     @Published var spaceBadges: Bool { didSet { defaults.set(spaceBadges, forKey: "spaceBadges") } }
+    @Published var appBadges: Bool { didSet { defaults.set(appBadges, forKey: "appBadges") } }
     @Published var hoverButtons: Bool { didSet { defaults.set(hoverButtons, forKey: "hoverButtons") } }
     @Published var fullPreview: Bool { didSet { defaults.set(fullPreview, forKey: "fullPreview") } }
 
@@ -115,6 +116,7 @@ final class Settings: ObservableObject {
         defaults.register(defaults: [
             "tileScale": 1.0,
             "spaceBadges": true,
+            "appBadges": true,
             "hoverButtons": true,
             "fullPreview": false,
             "search": true,
@@ -131,6 +133,7 @@ final class Settings: ObservableObject {
         style = Self.load("style", from: defaults) ?? .thumbnails
         tileScale = defaults.double(forKey: "tileScale")
         spaceBadges = defaults.bool(forKey: "spaceBadges")
+        appBadges = defaults.bool(forKey: "appBadges")
         hoverButtons = defaults.bool(forKey: "hoverButtons")
         fullPreview = defaults.bool(forKey: "fullPreview")
         search = defaults.bool(forKey: "search")

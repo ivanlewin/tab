@@ -42,6 +42,36 @@ private final class HoverButton: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
+/// Red Dock-style badge: a number or text in a red capsule, or a small red dot for "•".
+private final class AppBadgeView: NSView {
+    init(text: String, height: CGFloat) {
+        let isDot = text == "•"
+        let label = NSTextField(labelWithString: isDot ? "" : text)
+        label.font = .systemFont(ofSize: height * 0.62, weight: .semibold)
+        label.textColor = .white
+        label.alignment = .center
+        label.sizeToFit()
+        let h = isDot ? height * 0.6 : height
+        let w = isDot ? h : max(h, label.frame.width + height * 0.55)
+        super.init(frame: NSRect(x: 0, y: 0, width: w, height: h))
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.systemRed.cgColor
+        layer?.cornerRadius = h / 2
+        shadow = NSShadow()
+        layer?.shadowColor = NSColor.black.cgColor
+        layer?.shadowOpacity = 0.3
+        layer?.shadowRadius = 1.5
+        layer?.shadowOffset = CGSize(width: 0, height: -0.5)
+        if !isDot {
+            label.frame = NSRect(x: 0, y: (h - label.frame.height) / 2, width: w, height: label.frame.height)
+            addSubview(label)
+        }
+        setAccessibilityElement(false)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+}
+
 /// One tile (or one row in the title list).
 final class WindowCell: NSView {
     let windowID: CGWindowID
@@ -59,7 +89,8 @@ final class WindowCell: NSView {
     var onClick: (() -> Void)?
     var isSelected = false { didSet { updateStyle() } }
 
-    init(frame: NSRect, entry: WindowEntry, style: Style, scale: CGFloat, onAction: @escaping (SwitcherController.Action) -> Void) {
+    init(frame: NSRect, entry: WindowEntry, style: Style, scale: CGFloat, appBadge: String?,
+         onAction: @escaping (SwitcherController.Action) -> Void) {
         windowID = entry.id
         self.style = style
         isDimmed = entry.isMinimized || entry.isHidden
@@ -89,13 +120,16 @@ final class WindowCell: NSView {
         }
         [thumb, icon, title, subtitle, badge].forEach(addSubview)
 
+        if let appBadge { addAppBadge(appBadge, scale: scale) }
+
         if Settings.shared.hoverButtons {
             addHoverButtons(entry: entry, scale: scale, onAction: onAction)
         }
 
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
-        setAccessibilityLabel(accessibilityText(entry, badge: badgeText))
+        let notifications = appBadge.map { $0 == "•" ? "new notifications" : "\($0) notifications" } ?? ""
+        setAccessibilityLabel(accessibilityText(entry, badge: [badgeText, notifications].filter { !$0.isEmpty }.joined(separator: ", ")))
         updateStyle()
     }
 
@@ -176,6 +210,24 @@ final class WindowCell: NSView {
         badge.backgroundColor = NSColor.black.withAlphaComponent(0.6)
     }
 
+    private func addAppBadge(_ text: String, scale: CGFloat) {
+        let view: AppBadgeView
+        switch style {
+        case .thumbnails:
+            // Top-right corner of the tile (the hover buttons use the top-left corner).
+            view = AppBadgeView(text: text, height: max(16, 20 * scale))
+            view.frame.origin = NSPoint(x: frame.width - view.frame.width - 4, y: frame.height - view.frame.height - 4)
+        case .icons:
+            view = AppBadgeView(text: text, height: max(16, 20 * scale))
+            view.frame.origin = NSPoint(x: min(icon.frame.maxX - view.frame.width * 0.6, frame.width - view.frame.width - 2),
+                                        y: icon.frame.maxY - view.frame.height * 0.75)
+        case .titles:
+            view = AppBadgeView(text: text, height: max(12, 14 * scale))
+            view.frame.origin = NSPoint(x: icon.frame.maxX - view.frame.width * 0.6, y: icon.frame.maxY - view.frame.height * 0.7)
+        }
+        addSubview(view)
+    }
+
     private func addHoverButtons(entry: WindowEntry, scale: CGFloat, onAction: @escaping (SwitcherController.Action) -> Void) {
         let size = max(14, 16 * scale)
         let specs: [(NSColor, String, String, SwitcherController.Action)] = [
@@ -244,6 +296,8 @@ final class SwitcherUI {
     var onClick: ((Int) -> Void)?
     var onAction: ((Int, SwitcherController.Action) -> Void)?
     private(set) var thumbnailPixels: CGFloat = 480
+    /// Bundle id → Dock badge text. Set by the controller when the switcher opens.
+    var dockBadges: [String: String] = [:]
 
     var isVisible: Bool { panel.isVisible }
     var windowNumber: Int { panel.windowNumber }
@@ -316,7 +370,9 @@ final class SwitcherUI {
             let centering = CGFloat(cols - inThisRow) * (cellW + gap) / 2
             let x = gridLeft + centering + CGFloat(col) * (cellW + gap)
             let y = height - pad - searchHeight - CGFloat(row + 1) * cellH - CGFloat(row) * gap
-            let cell = WindowCell(frame: NSRect(x: x, y: y, width: cellW, height: cellH), entry: entry, style: style, scale: scale) { [weak self] action in
+            let appBadge = settings.appBadges ? entry.bundleID.flatMap { dockBadges[$0] } : nil
+            let cell = WindowCell(frame: NSRect(x: x, y: y, width: cellW, height: cellH), entry: entry, style: style,
+                                  scale: scale, appBadge: appBadge) { [weak self] action in
                 self?.onAction?(index, action)
             }
             cell.onHover = { [weak self] in self?.onHover?(index) }

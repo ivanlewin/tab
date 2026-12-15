@@ -31,6 +31,7 @@ Menu bar icon → **Settings…** turns each feature on or off.
 | Delay before the switcher shows | General | 100 ms |
 | Up to 9 shortcuts (⌘/⌥/⌃ + Tab/\`/Space), each with app, Space and screen filters | Shortcuts | ⌘Tab on, ⌘\` (active app) off |
 | Style: previews, app icons, title list; size | Appearance | previews, 100% |
+| App badges (red dot or number, read from the Dock) | Appearance | on |
 | Space / screen badges | Appearance | on |
 | Close / minimize / full-screen buttons on hover | Appearance | on |
 | Full-size preview of the selected window | Appearance | off |

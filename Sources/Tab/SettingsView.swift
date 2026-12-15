@@ -170,6 +170,7 @@ private struct AppearanceTab: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Details") {
+                Toggle("Show app badges (the red dot or number from the Dock)", isOn: $settings.appBadges)
                 Toggle("Show a badge with the Space or screen of each window", isOn: $settings.spaceBadges)
                 Toggle("Show close, minimize and full-screen buttons on hover", isOn: $settings.hoverButtons)
                 Toggle("Show a full-size preview of the selected window", isOn: $settings.fullPreview)

@@ -13,6 +13,7 @@ enum Dump {
         // Let background scans finish.
         RunLoop.main.run(until: Date().addingTimeInterval(4))
 
+        log += "dock badges: \(DockBadges.current())\n"
         let entries = WindowRegistry.shared.snapshot()
         log += "windows: \(entries.count)\n"
         for (i, e) in entries.enumerated() {

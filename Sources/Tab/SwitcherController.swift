@@ -150,6 +150,7 @@ final class SwitcherController {
         searching = false
         query = ""
         selected = entries.count > 1 ? (reverse ? entries.count - 1 : 1) : 0
+        ui.dockBadges = Settings.shared.appBadges ? DockBadges.current() : [:]
 
         // Start capturing previews now, so they are ready when the panel shows.
         ThumbnailStore.shared.refresh(Set(entries.map(\.id)), maxPixels: ui.thumbnailPixels) { [weak self] id, image in
