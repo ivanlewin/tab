@@ -59,6 +59,6 @@ Tip: `ln -s /Applications/Tab.app/Contents/MacOS/Tab /usr/local/bin/tab`.
 - **Signing:** a local self-signed identity (`scripts/make-signing-cert.sh`, in `.signing/`, not the login keychain), so macOS keeps the permissions across rebuilds.
 - **Debug:** `open -n /Applications/Tab.app --args --dump /tmp/tab-dump` writes the window list and previews.
 
-## Not done
+## Language
 
-- 21 languages (Tab is English only).
+English only, by choice. No localization.
