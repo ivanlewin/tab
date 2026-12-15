@@ -9,11 +9,31 @@ struct WindowEntry {
     let title: String
     var isMinimized: Bool
     var isHidden: Bool
+    var isFullScreen: Bool
     let isOnScreen: Bool
+    /// CoreGraphics coordinates (top-left origin).
+    let frame: CGRect
+    let spaceID: UInt64?
+    let spaceLabel: String?
+    let isOnCurrentSpace: Bool
+    let screenIndex: Int?
 
     var pid: pid_t { app.processIdentifier }
     var appName: String { app.localizedName ?? "?" }
     var displayTitle: String { title.isEmpty ? appName : title }
+    var bundleID: String? { app.bundleIdentifier }
+
+    /// Short status text for the tile badge, or "" for none.
+    func badge(showLocation: Bool) -> String {
+        var parts: [String] = []
+        if isMinimized { parts.append("Minimized") }
+        if isHidden { parts.append("Hidden") }
+        if showLocation {
+            if !isOnCurrentSpace, let spaceLabel { parts.append(spaceLabel) }
+            if NSScreen.screens.count > 1, let screenIndex { parts.append("Screen \(screenIndex + 1)") }
+        }
+        return parts.joined(separator: " · ")
+    }
 }
 
 enum AX {
@@ -55,6 +75,10 @@ extension WindowEntry {
 
     func minimize() {
         AXUIElementSetAttributeValue(element, kAXMinimizedAttribute as CFString, kCFBooleanTrue)
+    }
+
+    func toggleFullScreen() {
+        AXUIElementSetAttributeValue(element, "AXFullScreen" as CFString, (!isFullScreen) as CFBoolean)
     }
 
     func quitApp() { app.terminate() }

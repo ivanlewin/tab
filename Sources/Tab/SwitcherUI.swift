@@ -24,6 +24,7 @@ final class WindowCell: NSView {
     private let title = NSTextField(labelWithString: "")
     private let badge = NSTextField(labelWithString: "")
     private var hasThumbnail = false
+    private var isDimmed = false
 
     var onHover: (() -> Void)?
     var onClick: (() -> Void)?
@@ -31,6 +32,7 @@ final class WindowCell: NSView {
 
     init(frame: NSRect, entry: WindowEntry, scale: CGFloat) {
         windowID = entry.id
+        isDimmed = entry.isMinimized || entry.isHidden
         super.init(frame: frame)
         wantsLayer = true
         layer?.cornerRadius = 10 * scale
@@ -54,7 +56,7 @@ final class WindowCell: NSView {
         thumb.layer?.cornerRadius = 4
         thumb.layer?.masksToBounds = true
 
-        let badgeText = entry.isMinimized ? "Minimized" : entry.isHidden ? "Hidden" : ""
+        let badgeText = entry.badge(showLocation: Settings.shared.spaceBadges)
         badge.stringValue = badgeText
         badge.isHidden = badgeText.isEmpty
         badge.font = .systemFont(ofSize: 10, weight: .semibold)
@@ -78,7 +80,7 @@ final class WindowCell: NSView {
         } else if !hasThumbnail {
             thumb.image = fallback // Big app icon until a preview exists.
         }
-        thumb.alphaValue = badge.isHidden ? 1 : 0.55
+        thumb.alphaValue = isDimmed ? 0.55 : 1
     }
 
     private func updateStyle() {

@@ -74,7 +74,7 @@ final class SwitcherController {
     // MARK: State
 
     private func open(reverse: Bool) {
-        entries = WindowRegistry.shared.snapshot()
+        entries = Self.visibleEntries(WindowRegistry.shared.snapshot())
         guard isOpen, !entries.isEmpty else { return }
         selected = entries.count > 1 ? (reverse ? entries.count - 1 : 1) : 0
 
@@ -88,6 +88,18 @@ final class SwitcherController {
         }
         pendingShow = work
         DispatchQueue.main.asyncAfter(deadline: .now() + showDelay, execute: work)
+    }
+
+    /// Applies the Windows settings: minimized, hidden and excluded apps.
+    static func visibleEntries(_ all: [WindowEntry]) -> [WindowEntry] {
+        let settings = Settings.shared
+        let excluded = Set(settings.excludedApps)
+        return all.filter { entry in
+            if !settings.showMinimized && entry.isMinimized { return false }
+            if !settings.showHidden && entry.isHidden { return false }
+            if let id = entry.bundleID, excluded.contains(id) { return false }
+            return true
+        }
     }
 
     private func move(_ delta: Int) {

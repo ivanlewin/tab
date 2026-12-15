@@ -16,7 +16,7 @@ enum Dump {
         let entries = WindowRegistry.shared.snapshot()
         log += "windows: \(entries.count)\n"
         for (i, e) in entries.enumerated() {
-            let flags = [e.isOnScreen ? "onscreen" : "offscreen", e.isMinimized ? "minimized" : "", e.isHidden ? "hidden" : ""]
+            let flags = [e.isOnScreen ? "onscreen" : "offscreen", e.badge(showLocation: true)]
                 .filter { !$0.isEmpty }.joined(separator: ",")
             log += "\(i)\t\(e.id)\t\(e.appName)\t\(e.displayTitle)\t[\(flags)]\n"
         }

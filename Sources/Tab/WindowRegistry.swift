@@ -70,9 +70,12 @@ final class WindowRegistry {
             if let app = NSRunningApplication(processIdentifier: pid) { bruteForce(app, minInterval: 30) }
         }
 
-        let ordered = mru + windows.keys.filter { !mru.contains($0) }.sorted()
+        let ordered = (mru + windows.keys.filter { !mru.contains($0) }.sorted()).filter { cgByID[$0] != nil }
+        let layout = Spaces.layout()
+        let spaceOf = Spaces.spaces(of: ordered)
         return ordered.compactMap { id in
             guard let tracked = windows[id], let info = cgByID[id] else { return nil }
+            let space = spaceOf[id]
             return WindowEntry(
                 id: id,
                 app: tracked.app,
@@ -80,7 +83,13 @@ final class WindowRegistry {
                 title: AX.value(tracked.element, kAXTitleAttribute) ?? "",
                 isMinimized: AX.value(tracked.element, kAXMinimizedAttribute) ?? false,
                 isHidden: tracked.app.isHidden,
-                isOnScreen: info.isOnScreen
+                isFullScreen: AX.value(tracked.element, "AXFullScreen") ?? false,
+                isOnScreen: info.isOnScreen,
+                frame: info.frame,
+                spaceID: space,
+                spaceLabel: space.flatMap { layout.labels[$0] },
+                isOnCurrentSpace: space.map { layout.current.contains($0) } ?? info.isOnScreen,
+                screenIndex: NSScreen.containing(cgRect: info.frame)?.index
             )
         }
     }
@@ -225,7 +234,8 @@ final class WindowRegistry {
         let id: CGWindowID
         let pid: pid_t
         let isOnScreen: Bool
-        let isNormalSize: Bool
+        let frame: CGRect
+        var isNormalSize: Bool { frame.width >= 200 && frame.height >= 150 }
     }
 
     /// Layer-0 (normal) windows. With `onScreenOnly`, in front-to-back order.
@@ -242,7 +252,7 @@ final class WindowRegistry {
                 id: id,
                 pid: pid,
                 isOnScreen: info[kCGWindowIsOnscreen as String] as? Bool ?? false,
-                isNormalSize: bounds.width >= 200 && bounds.height >= 150
+                frame: bounds
             )
         }
     }
