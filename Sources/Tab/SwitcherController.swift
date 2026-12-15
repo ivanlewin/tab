@@ -1,7 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 
-/// Hold ⌥, press Tab to open and cycle, release ⌥ to switch.
+/// Hold ⌘, press Tab to open and cycle, release ⌘ to switch.
 final class SwitcherController {
     private(set) var isOpen = false
     private var entries: [WindowEntry] = []
@@ -9,7 +9,7 @@ final class SwitcherController {
     private let ui = SwitcherUI()
     private var pendingShow: DispatchWorkItem?
 
-    /// Delay before the panel shows. A quick ⌥Tab switches without a flash.
+    /// Delay before the panel shows. A quick ⌘Tab switches without a flash.
     private let showDelay: TimeInterval = 0.1
 
     init() {
@@ -24,16 +24,16 @@ final class SwitcherController {
 
     func handle(_ type: CGEventType, _ event: CGEvent) -> Bool {
         let flags = event.flags
-        let option = flags.contains(.maskAlternate)
+        let command = flags.contains(.maskCommand)
         let key = Int(event.getIntegerValueField(.keyboardEventKeycode))
 
         switch type {
         case .flagsChanged:
-            if isOpen && !option { DispatchQueue.main.async { self.commit() } }
+            if isOpen && !command { DispatchQueue.main.async { self.commit() } }
             return false
         case .keyDown:
             if !isOpen {
-                let isTrigger = key == kVK_Tab && option && !flags.contains(.maskCommand) && !flags.contains(.maskControl)
+                let isTrigger = key == kVK_Tab && command && !flags.contains(.maskAlternate) && !flags.contains(.maskControl)
                 guard isTrigger else { return false }
                 isOpen = true
                 let reverse = flags.contains(.maskShift)
