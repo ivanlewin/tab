@@ -4,10 +4,9 @@ A personal macOS window switcher, inspired by AltTab (alt-tab.app). Shows every 
 
 ## Use
 
-1. `./build.sh`
-2. `open build/Tab.app`
-3. Grant **Accessibility** (required) and **Screen Recording** (for previews) in System Settings → Privacy & Security.
-4. Hold `⌥`, press `Tab`. Release `⌥` to switch.
+1. `./install.sh` (builds, copies to `/Applications/Tab.app`, starts it)
+2. Grant **Accessibility** (required) and **Screen Recording** (for previews) in System Settings → Privacy & Security.
+3. Hold `⌥`, press `Tab`. Release `⌥` to switch.
 
 | Key (while open) | Action |
 |---|---|
