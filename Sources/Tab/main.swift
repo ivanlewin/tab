@@ -39,6 +39,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Settings.shared.$shortcuts
                 .sink { shortcuts in NativeSwitcher.update(for: shortcuts.filter(\.isEnabled)) }
                 .store(in: &subscriptions)
+            Settings.shared.$commandLine
+                .sink { CommandLineTool.setServerEnabled($0) }
+                .store(in: &subscriptions)
+            Trackpad.shared.controller = controller
+            Settings.shared.$trackpadSwipe.combineLatest(Settings.shared.$trackpadFingers)
+                .sink { enabled, fingers in Trackpad.shared.setEnabled(enabled, fingers: fingers) }
+                .store(in: &subscriptions)
             WindowRegistry.shared.onSpaceChange = { Self.capturePreviewsSoon() }
             WindowRegistry.shared.start()
             Self.capturePreviewsSoon()
@@ -96,6 +103,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func openSettings() {
         SettingsWindow.shared.show()
     }
+}
+
+// `Tab list`, `Tab focus <id>`: command-line client. Talks to the running app, then exits.
+if let status = CommandLineTool.runIfCommand(CommandLine.arguments) {
+    exit(status)
 }
 
 // `Tab --dump DIR`: start the registry, wait, then write the window list and previews to DIR and exit.
