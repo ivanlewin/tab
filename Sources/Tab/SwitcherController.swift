@@ -74,7 +74,7 @@ final class SwitcherController {
     // MARK: State
 
     private func open(reverse: Bool) {
-        entries = WindowList.current()
+        entries = WindowRegistry.shared.snapshot()
         guard isOpen, !entries.isEmpty else { return }
         selected = entries.count > 1 ? (reverse ? entries.count - 1 : 1) : 0
 

@@ -20,11 +20,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         AXIsProcessTrustedWithOptions(prompt)
         if !ThumbnailStore.shared.hasPermission { CGRequestScreenCaptureAccess() }
 
-        // The tap fails until Accessibility is granted. Retry until it works.
-        if !tap.start() {
+        // The tap and the window registry need Accessibility. Retry until it is granted.
+        if !startServices() {
             retryTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] timer in
-                if self?.tap.start() == true { timer.invalidate() }
+                if self?.startServices() == true { timer.invalidate() }
             }
+        }
+    }
+
+    private var registryStarted = false
+
+    private func startServices() -> Bool {
+        guard AXIsProcessTrusted(), tap.start() else { return false }
+        if !registryStarted {
+            registryStarted = true
+            WindowRegistry.shared.onSpaceChange = { Self.capturePreviewsSoon() }
+            WindowRegistry.shared.start()
+            Self.capturePreviewsSoon()
+        }
+        return true
+    }
+
+    /// Previews can only be captured for windows on the current Space, so capture them each time the user gets there.
+    static func capturePreviewsSoon() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            let ids = WindowRegistry.shared.snapshot().filter(\.isOnScreen).map(\.id)
+            ThumbnailStore.shared.refresh(Set(ids), maxPixels: 480)
         }
     }
 
@@ -70,13 +91,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 }
 
-// `Tab --list` prints the window list and exits (debug aid; needs Accessibility for the terminal).
-if CommandLine.arguments.contains("--list") {
-    for entry in WindowList.current() {
-        let flags = (entry.isMinimized ? " [minimized]" : "") + (entry.isHidden ? " [hidden]" : "")
-        print("\(entry.id)\t\(entry.appName)\t\(entry.displayTitle)\(flags)")
-    }
-    exit(0)
+// `Tab --dump DIR`: start the registry, wait, then write the window list and previews to DIR and exit.
+// Debug aid. Run it with `open -n /Applications/Tab.app --args --dump /tmp/tab-dump` so it gets Tab's permissions.
+if let i = CommandLine.arguments.firstIndex(of: "--dump"), i + 1 < CommandLine.arguments.count {
+    Dump.run(directory: URL(fileURLWithPath: CommandLine.arguments[i + 1]))
 }
 
 let app = NSApplication.shared

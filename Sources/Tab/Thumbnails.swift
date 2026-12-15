@@ -10,12 +10,13 @@ final class ThumbnailStore {
     var hasPermission: Bool { CGPreflightScreenCaptureAccess() }
 
     /// Captures the given windows. `update` is called on the main thread once per new image.
-    func refresh(_ ids: Set<CGWindowID>, maxPixels: CGFloat, update: @escaping (CGWindowID, NSImage) -> Void) {
+    func refresh(_ ids: Set<CGWindowID>, maxPixels: CGFloat, includeOffscreen: Bool = false,
+                 update: @escaping (CGWindowID, NSImage) -> Void = { _, _ in }) {
         guard hasPermission, !ids.isEmpty else { return }
         Task.detached(priority: .userInitiated) {
             guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
             else { return }
-            let windows = content.windows.filter { ids.contains($0.windowID) && $0.isOnScreen }
+            let windows = content.windows.filter { ids.contains($0.windowID) && (includeOffscreen || $0.isOnScreen) }
 
             await withTaskGroup(of: (CGWindowID, CGImage?).self) { group in
                 for window in windows {
