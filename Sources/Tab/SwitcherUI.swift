@@ -290,6 +290,7 @@ final class SwitcherUI {
     private let background = NSVisualEffectView()
     private let searchLabel = NSTextField(labelWithString: "")
     private let emptyLabel = NSTextField(labelWithString: "No windows match.")
+    private let separator = NSView()
     private var cells: [WindowCell] = []
 
     var onHover: ((Int) -> Void)?
@@ -315,6 +316,9 @@ final class SwitcherUI {
         emptyLabel.textColor = .secondaryLabelColor
         emptyLabel.alignment = .center
         background.addSubview(searchLabel)
+        separator.wantsLayer = true
+        separator.layer?.backgroundColor = NSColor.separatorColor.cgColor
+        background.addSubview(separator)
         background.addSubview(emptyLabel)
     }
 
@@ -327,7 +331,11 @@ final class SwitcherUI {
         let maxWidth = area.width * 0.9, maxHeight = area.height * 0.85
         let pad: CGFloat = 16, gap: CGFloat = style == .titles ? 2 : 8
         let searchHeight: CGFloat = search == nil ? 0 : 36
-        let count = max(entries.count, 1)
+        // Handoff items come first in `entries` and are pinned in their own section:
+        // a column on the left (a block on top for the title list), with a divider line.
+        let pinned = entries.prefix { $0.handoff != nil }.count
+        let count = max(entries.count - pinned, 1)
+        let sideBySide = style != .titles
 
         background.material = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency ? .windowBackground : .hudWindow
 
@@ -339,18 +347,23 @@ final class SwitcherUI {
         }
         var scale = CGFloat(settings.tileScale), cols = 1, rows = 1
         var cellW: CGFloat = 0, cellH: CGFloat = 0
+        var sideWidth: CGFloat = 0, topHeight: CGFloat = 0, contentHeight: CGFloat = 0
         while true {
             cellW = min(base.width * scale, maxWidth - 2 * pad); cellH = base.height * scale
-            cols = style == .titles ? 1 : max(1, min(count, Int((maxWidth - 2 * pad + gap) / (cellW + gap))))
+            let pinnedHeight = pinned > 0 ? CGFloat(pinned) * cellH + CGFloat(pinned - 1) * gap : 0
+            sideWidth = pinned > 0 && sideBySide ? cellW + 2 * gap + 1 : 0
+            topHeight = pinned > 0 && !sideBySide ? pinnedHeight + 2 * gap + 1 : 0
+            cols = style == .titles ? 1 : max(1, min(count, Int((maxWidth - 2 * pad - sideWidth + gap) / (cellW + gap))))
             rows = Int(ceil(Double(count) / Double(cols)))
-            let height = 2 * pad + searchHeight + CGFloat(rows) * cellH + CGFloat(rows - 1) * gap
-            if height <= maxHeight || scale <= 0.45 { break }
+            let gridHeight = CGFloat(rows) * cellH + CGFloat(rows - 1) * gap
+            contentHeight = topHeight + max(gridHeight, sideBySide ? pinnedHeight : 0)
+            if 2 * pad + searchHeight + contentHeight <= maxHeight || scale <= 0.45 { break }
             scale -= 0.1
         }
         let gridWidth = CGFloat(cols) * cellW + CGFloat(cols - 1) * gap
-        let width = 2 * pad + max(gridWidth, search == nil ? 0 : 360)
-        let gridHeight = entries.isEmpty ? 40 : CGFloat(rows) * cellH + CGFloat(rows - 1) * gap
-        let height = 2 * pad + searchHeight + gridHeight
+        let width = 2 * pad + max(sideWidth + gridWidth, search == nil ? 0 : 360)
+        if entries.isEmpty { contentHeight = 40 }
+        let height = 2 * pad + searchHeight + contentHeight
         thumbnailPixels = cellW * screen.backingScaleFactor
 
         searchLabel.isHidden = search == nil
@@ -363,13 +376,29 @@ final class SwitcherUI {
         emptyLabel.frame = NSRect(x: pad, y: pad + 10, width: width - 2 * pad, height: 20)
 
         cells.forEach { $0.removeFromSuperview() }
-        let gridLeft = (width - gridWidth) / 2
+        let contentLeft = (width - sideWidth - gridWidth) / 2
+        let contentTop = height - pad - searchHeight
+        let gridLeft = contentLeft + sideWidth
+        let windowCount = entries.count - pinned
+        separator.isHidden = pinned == 0
+        if pinned > 0 {
+            separator.frame = sideBySide
+                ? NSRect(x: contentLeft + cellW + gap, y: contentTop - contentHeight, width: 1, height: contentHeight)
+                : NSRect(x: contentLeft, y: contentTop - topHeight + gap, width: gridWidth, height: 1)
+        }
         cells = entries.enumerated().map { index, entry in
-            let row = index / cols, col = index % cols
-            let inThisRow = row == rows - 1 ? entries.count - row * cols : cols
-            let centering = CGFloat(cols - inThisRow) * (cellW + gap) / 2
-            let x = gridLeft + centering + CGFloat(col) * (cellW + gap)
-            let y = height - pad - searchHeight - CGFloat(row + 1) * cellH - CGFloat(row) * gap
+            let x: CGFloat, y: CGFloat
+            if index < pinned {
+                x = contentLeft
+                y = contentTop - CGFloat(index + 1) * cellH - CGFloat(index) * gap
+            } else {
+                let i = index - pinned
+                let row = i / cols, col = i % cols
+                let inThisRow = row == rows - 1 ? windowCount - row * cols : cols
+                let centering = CGFloat(cols - inThisRow) * (cellW + gap) / 2
+                x = gridLeft + centering + CGFloat(col) * (cellW + gap)
+                y = contentTop - topHeight - CGFloat(row + 1) * cellH - CGFloat(row) * gap
+            }
             let appBadge = settings.appBadges ? entry.bundleID.flatMap { dockBadges[$0] } : nil
             let cell = WindowCell(frame: NSRect(x: x, y: y, width: cellW, height: cellH), entry: entry, style: style,
                                   scale: scale, appBadge: appBadge) { [weak self] action in

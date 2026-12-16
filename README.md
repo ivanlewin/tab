@@ -36,7 +36,7 @@ Menu bar icon → **Settings…** turns each feature on or off.
 | Close / minimize / full-screen buttons on hover | Appearance | on |
 | Full-size preview of the selected window | Appearance | off |
 | Show minimized windows, windows of hidden apps | Windows | on |
-| Handoff: apps and Safari pages open on your iPhone or iPad (last tiles, so ⌘⇧Tab reaches them) | Windows | on |
+| Handoff: apps and Safari pages open on your iPhone or iPad, pinned in a section on the left. macOS gives only the Mac app that opens it (for example your default browser), not the page title | Windows | on |
 | Excluded apps | Windows | none |
 | Trackpad swipe (3 or 4 fingers) | Extras | off |
 | Command-line tool | Extras | on |

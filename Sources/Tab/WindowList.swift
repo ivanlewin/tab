@@ -28,7 +28,7 @@ struct WindowEntry {
 
     /// Short status text for the tile badge, or "" for none.
     func badge(showLocation: Bool) -> String {
-        if let handoff { return "From \(handoff.device)" }
+        if let handoff { return "Opens in \(handoff.appName)" }
         var parts: [String] = []
         if isMinimized { parts.append("Minimized") }
         if isHidden { parts.append("Hidden") }
@@ -91,7 +91,7 @@ extension WindowEntry {
 
     /// A tile for a Handoff item. The id is a fake window id at the top of the range.
     init(handoff: HandoffItem, index: Int) {
-        self.init(id: CGWindowID.max - CGWindowID(index), app: .current, element: handoff.element, title: "",
+        self.init(id: CGWindowID.max - CGWindowID(index), app: .current, element: handoff.element, title: "Handoff from \(handoff.device)",
                   isMinimized: false, isHidden: false, isFullScreen: false, isOnScreen: true, frame: .zero,
                   spaceID: nil, spaceLabel: nil, isOnCurrentSpace: true, screenIndex: nil, handoff: handoff)
     }

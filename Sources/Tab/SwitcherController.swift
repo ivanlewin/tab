@@ -146,14 +146,17 @@ final class SwitcherController {
     private func open(_ shortcut: Shortcut, reverse: Bool) {
         guard isOpen else { return }
         allEntries = Self.filter(Self.visibleEntries(WindowRegistry.shared.snapshot()), by: shortcut)
-        // Handoff items go last, so ⌘⇧Tab reaches them in one step and ⌘Tab still goes to the previous window.
+        // Handoff items go first: the panel pins them in their own section on the left.
         if Settings.shared.handoff && shortcut.apps == .all {
-            allEntries += HandoffItem.current().enumerated().map { WindowEntry(handoff: $1, index: $0) }
+            allEntries = HandoffItem.current().enumerated().map { WindowEntry(handoff: $1, index: $0) } + allEntries
         }
         entries = allEntries
         searching = false
         query = ""
-        selected = entries.count > 1 ? (reverse ? entries.count - 1 : 1) : 0
+        // ⌘Tab starts on the previous window (the 2nd window, after the pinned Handoff items); ⌘⇧Tab on the last one.
+        let pinned = entries.prefix { $0.handoff != nil }.count
+        let windows = entries.count - pinned
+        selected = windows > 1 ? (reverse ? entries.count - 1 : pinned + 1) : (windows == 1 ? pinned : 0)
         ui.dockBadges = Settings.shared.appBadges ? DockBadges.current() : [:]
 
         // Start capturing previews now, so they are ready when the panel shows.
@@ -199,7 +202,7 @@ final class SwitcherController {
             let haystack = "\(entry.appName) \(entry.title)".folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
             return words.allSatisfy { haystack.contains($0.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)) }
         }
-        selected = 0
+        selected = entries.firstIndex { $0.handoff == nil } ?? 0 // Prefer a window over a pinned Handoff item.
         present()
     }
 
