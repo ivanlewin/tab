@@ -14,6 +14,8 @@ enum Dump {
         RunLoop.main.run(until: Date().addingTimeInterval(4))
 
         log += "dock badges: \(DockBadges.current())\n"
+        log += "handoff: " + HandoffItem.current().map { "\($0.appName) from \($0.device)" }.joined(separator: ", ") + "\n"
+        log += "dock items:\n" + DockBadges.describeItems().joined(separator: "\n") + "\n"
         let entries = WindowRegistry.shared.snapshot()
         log += "windows: \(entries.count)\n"
         for (i, e) in entries.enumerated() {

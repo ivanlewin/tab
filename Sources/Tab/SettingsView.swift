@@ -190,6 +190,7 @@ private struct WindowsTab: View {
             Section("Show") {
                 Toggle("Minimized windows", isOn: $settings.showMinimized)
                 Toggle("Windows of hidden apps", isOn: $settings.showHidden)
+                Toggle("Handoff: apps and Safari pages open on your iPhone or iPad", isOn: $settings.handoff)
             }
             Section {
                 if settings.excludedApps.isEmpty {

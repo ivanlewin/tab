@@ -146,6 +146,10 @@ final class SwitcherController {
     private func open(_ shortcut: Shortcut, reverse: Bool) {
         guard isOpen else { return }
         allEntries = Self.filter(Self.visibleEntries(WindowRegistry.shared.snapshot()), by: shortcut)
+        // Handoff items go last, so ⌘⇧Tab reaches them in one step and ⌘Tab still goes to the previous window.
+        if Settings.shared.handoff && shortcut.apps == .all {
+            allEntries += HandoffItem.current().enumerated().map { WindowEntry(handoff: $1, index: $0) }
+        }
         entries = allEntries
         searching = false
         query = ""
@@ -222,6 +226,7 @@ final class SwitcherController {
     private func perform(_ action: Action) {
         guard entries.indices.contains(selected) else { return }
         let entry = entries[selected]
+        if entry.handoff != nil { return } // Only "open" works on a Handoff item.
         switch action {
         case .close:
             entry.close()

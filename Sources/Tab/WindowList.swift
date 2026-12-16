@@ -17,14 +17,18 @@ struct WindowEntry {
     let spaceLabel: String?
     let isOnCurrentSpace: Bool
     let screenIndex: Int?
+    /// Set for a Handoff item (an app on another device). `app` is then Tab itself, as a placeholder.
+    var handoff: HandoffItem? = nil
 
     var pid: pid_t { app.processIdentifier }
-    var appName: String { app.localizedName ?? "?" }
+    var appName: String { handoff?.appName ?? app.localizedName ?? "?" }
+    var icon: NSImage? { handoff?.icon ?? app.icon }
     var displayTitle: String { title.isEmpty ? appName : title }
     var bundleID: String? { app.bundleIdentifier }
 
     /// Short status text for the tile badge, or "" for none.
     func badge(showLocation: Bool) -> String {
+        if let handoff { return "From \(handoff.device)" }
         var parts: [String] = []
         if isMinimized { parts.append("Minimized") }
         if isHidden { parts.append("Hidden") }
@@ -56,6 +60,7 @@ enum AX {
 
 extension WindowEntry {
     func focus() {
+        if let handoff { handoff.open(); return }
         if isHidden { app.unhide() }
         if isMinimized {
             AXUIElementSetAttributeValue(element, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
@@ -83,4 +88,11 @@ extension WindowEntry {
 
     func quitApp() { app.terminate() }
     func hideApp() { app.hide() }
+
+    /// A tile for a Handoff item. The id is a fake window id at the top of the range.
+    init(handoff: HandoffItem, index: Int) {
+        self.init(id: CGWindowID.max - CGWindowID(index), app: .current, element: handoff.element, title: "",
+                  isMinimized: false, isHidden: false, isFullScreen: false, isOnScreen: true, frame: .zero,
+                  spaceID: nil, spaceLabel: nil, isOnCurrentSpace: true, screenIndex: nil, handoff: handoff)
+    }
 }

@@ -18,11 +18,11 @@ final class FullPreview {
     }
 
     func show(_ entry: WindowEntry, below switcherWindow: Int) {
-        guard !entry.isMinimized, !entry.isHidden, let primary = NSScreen.screens.first else { hide(); return }
+        guard entry.handoff == nil, !entry.isMinimized, !entry.isHidden, let primary = NSScreen.screens.first else { hide(); return }
         if windowID != entry.id {
             windowID = entry.id
             hasFullImage = false
-            imageView.image = ThumbnailStore.shared.cache[entry.id] ?? entry.app.icon
+            imageView.image = ThumbnailStore.shared.cache[entry.id] ?? entry.icon
         }
         let frame = entry.frame
         panel.setFrame(NSRect(x: frame.minX, y: primary.frame.height - frame.maxY, width: frame.width, height: frame.height), display: true)

@@ -98,7 +98,7 @@ final class WindowCell: NSView {
         wantsLayer = true
         layer?.cornerRadius = (style == .titles ? 6 : 10) * scale
 
-        icon.image = entry.app.icon
+        icon.image = entry.icon
         icon.imageScaling = .scaleProportionallyUpOrDown
         for label in [title, subtitle] {
             label.lineBreakMode = .byTruncatingTail
@@ -122,7 +122,7 @@ final class WindowCell: NSView {
 
         if let appBadge { addAppBadge(appBadge, scale: scale) }
 
-        if Settings.shared.hoverButtons {
+        if Settings.shared.hoverButtons && entry.handoff == nil {
             addHoverButtons(entry: entry, scale: scale, onAction: onAction)
         }
 

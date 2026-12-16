@@ -105,6 +105,7 @@ final class Settings: ObservableObject {
     // Windows
     @Published var showMinimized: Bool { didSet { defaults.set(showMinimized, forKey: "showMinimized") } }
     @Published var showHidden: Bool { didSet { defaults.set(showHidden, forKey: "showHidden") } }
+    @Published var handoff: Bool { didSet { defaults.set(handoff, forKey: "handoff") } }
     @Published var excludedApps: [String] { didSet { defaults.set(excludedApps, forKey: "excludedApps") } }
 
     // Extras
@@ -125,6 +126,7 @@ final class Settings: ObservableObject {
             "showMinimized": true,
             "showHidden": true,
             "excludedApps": [String](),
+            "handoff": true,
             "trackpadSwipe": false,
             "trackpadFingers": 3,
             "commandLine": true,
@@ -142,6 +144,7 @@ final class Settings: ObservableObject {
         showMinimized = defaults.bool(forKey: "showMinimized")
         showHidden = defaults.bool(forKey: "showHidden")
         excludedApps = defaults.stringArray(forKey: "excludedApps") ?? []
+        handoff = defaults.bool(forKey: "handoff")
         trackpadSwipe = defaults.bool(forKey: "trackpadSwipe")
         trackpadFingers = defaults.integer(forKey: "trackpadFingers")
         commandLine = defaults.bool(forKey: "commandLine")
