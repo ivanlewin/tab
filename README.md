@@ -14,7 +14,8 @@ Menu bar icon → **Settings…** turns each feature on or off.
 
 | Key | Action |
 |---|---|
-| `Tab` / `⇧Tab`, the shortcut key, arrows | Next / previous window |
+| `Tab` / `⇧Tab`, the shortcut key, `→` / `←` | Next / previous window |
+| `↓` / `↑` | One row down / up (nearest tile in that row) |
 | release the modifier, `Return`, `Space`, click | Switch to window |
 | `Esc` | Cancel (in search: clear the search first) |
 | `W` / `M` / `F` | Close / minimize / full screen the window |

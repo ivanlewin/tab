@@ -90,8 +90,10 @@ final class SwitcherController {
 
         switch key {
         case kVK_Tab, shortcutKey: move(shift ? -1 : 1); return
-        case kVK_RightArrow, kVK_DownArrow: move(1); return
-        case kVK_LeftArrow, kVK_UpArrow: move(-1); return
+        case kVK_RightArrow: move(1); return
+        case kVK_LeftArrow: move(-1); return
+        case kVK_DownArrow: moveVertically(1); return
+        case kVK_UpArrow: moveVertically(-1); return
         case kVK_Return: commit(); return
         case kVK_Escape:
             if searching && !query.isEmpty { setQuery("") } else { cancel() }
@@ -209,6 +211,12 @@ final class SwitcherController {
     private func move(_ delta: Int) {
         guard !entries.isEmpty else { return }
         setSelection((selected + delta + entries.count) % entries.count)
+    }
+
+    /// ↑/↓: one row up or down in the grid. Before the panel shows, the same as ←/→.
+    private func moveVertically(_ direction: Int) {
+        guard ui.isVisible else { move(direction); return }
+        if let index = ui.tile(from: selected, vertical: direction) { setSelection(index) }
     }
 
     private func setSelection(_ index: Int) {

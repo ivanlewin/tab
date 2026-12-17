@@ -75,6 +75,8 @@ private final class AppBadgeView: NSView {
 /// One tile (or one row in the title list).
 final class WindowCell: NSView {
     let windowID: CGWindowID
+    /// A Handoff tile in the pinned section.
+    let isPinned: Bool
     private let style: Style
     private let thumb = NSImageView()
     private let icon = NSImageView()
@@ -92,6 +94,7 @@ final class WindowCell: NSView {
     init(frame: NSRect, entry: WindowEntry, style: Style, scale: CGFloat, appBadge: String?,
          onAction: @escaping (SwitcherController.Action) -> Void) {
         windowID = entry.id
+        isPinned = entry.handoff != nil
         self.style = style
         isDimmed = entry.isMinimized || entry.isHidden
         super.init(frame: frame)
@@ -421,6 +424,25 @@ final class SwitcherUI {
             NSAccessibility.post(element: panel, notification: .announcementRequested,
                                  userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
         }
+    }
+
+    /// The tile one row up (`direction` -1) or down (+1) from `index`, nearest by horizontal position,
+    /// in the same section (pinned Handoff or windows). Nil if there is no row there or the panel is not shown.
+    func tile(from index: Int, vertical direction: Int) -> Int? {
+        guard cells.indices.contains(index) else { return nil }
+        let current = cells[index]
+        let here = current.frame
+        // Cocoa y grows upwards: "down" means a smaller midY.
+        let candidates = cells.enumerated().filter { _, cell in
+            cell.isPinned == current.isPinned &&
+                (direction > 0 ? cell.frame.midY < here.midY - 1 : cell.frame.midY > here.midY + 1)
+        }
+        let rowYs = candidates.map(\.element.frame.midY)
+        guard let rowY = direction > 0 ? rowYs.max() : rowYs.min() else { return nil }
+        return candidates
+            .filter { abs($0.element.frame.midY - rowY) < 1 }
+            .min { abs($0.element.frame.midX - here.midX) < abs($1.element.frame.midX - here.midX) }?
+            .offset
     }
 
     func setThumbnail(_ id: CGWindowID, _ image: NSImage) {
